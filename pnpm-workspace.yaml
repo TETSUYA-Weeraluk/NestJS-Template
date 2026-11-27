@@ -1,0 +1,10 @@
+# dependency ที่อนุญาตให้รัน install script (pnpm ไม่รันให้ถ้าไม่ได้ระบุไว้)
+allowBuilds:
+  '@parcel/watcher': true
+  '@prisma/engines': true
+  argon2: true
+  esbuild: true
+  prisma: true
+  # postinstall แค่แสดงข้อความ / ส่ง telemetry
+  '@nestjs/core': false
+  '@scarf/scarf': false

@@ -1,0 +1,136 @@
+// Prisma 7: client อยู่ใน src/generated/prisma (git-ignored) สร้างด้วย `pnpm db:generate`
+// ตั้งชื่อ: model / enum เป็น PascalCase, field เป็น snake_case, ตารางเป็น snake_case พหูพจน์ (@@map)
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  ADMIN
+  USER
+}
+
+enum UserStatus {
+  /// Admin สร้างให้ รอผู้ใช้ตั้งรหัสผ่านจากลิงก์ในอีเมล (ตั้งแล้ว = ACTIVE) ยัง login ไม่ได้
+  PENDING_VERIFICATION
+  ACTIVE
+  SUSPENDED
+}
+
+model User {
+  id            String     @id @default(uuid(7)) @db.Uuid
+  /// อีเมล = ชื่อผู้ใช้ตอน login (ตัวพิมพ์เล็ก) ซ้ำได้ข้าม row: ถูกลบแล้วสร้างใหม่ = row ใหม่
+  email         String
+  /// = email ขณะ row นี้ยังถือครองอีเมล (unique กันอีเมลซ้ำ) · ถูกลบ = null ให้ใช้อีเมลนี้สร้างบัญชีใหม่ได้
+  email_key     String?    @unique
+  first_name    String
+  last_name     String
+  /// argon2id · null = ยังไม่ได้ตั้งรหัสผ่าน (PENDING_VERIFICATION)
+  password_hash String?
+  role          UserRole   @default(USER)
+  status        UserStatus @default(PENDING_VERIFICATION)
+  last_login_at DateTime?
+  created_at    DateTime   @default(now())
+  updated_at    DateTime   @updatedAt
+  deleted_at    DateTime?
+
+  refresh_tokens  RefreshToken[]
+  password_tokens PasswordToken[]
+  audit_logs      AuditLog[]
+
+  @@index([email])
+  @@map("users")
+}
+
+model RefreshToken {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  /// sha256 ของ token (ไม่เก็บ token จริง)
+  token_hash String    @unique
+  /// คงที่ตลอดการ rotate = 1 login session (access token อ้างถึงด้วย claim `sid`)
+  session_id String    @db.Uuid
+  user_id    String    @db.Uuid
+  user       User      @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  expires_at DateTime
+  revoked_at DateTime?
+  created_at DateTime  @default(now())
+
+  @@index([user_id])
+  @@index([session_id])
+  @@index([expires_at])
+  @@map("refresh_tokens")
+}
+
+enum PasswordTokenPurpose {
+  /// Admin สร้างบัญชีให้: ตั้งรหัสผ่านครั้งแรก = ยืนยันอีเมล
+  SET_PASSWORD
+  /// ลืมรหัสผ่าน
+  RESET_PASSWORD
+}
+
+/// ลิงก์ตั้ง / เปลี่ยนรหัสผ่านทางอีเมล ใช้ได้ครั้งเดียว
+model PasswordToken {
+  id         String               @id @default(uuid(7)) @db.Uuid
+  user_id    String               @db.Uuid
+  user       User                 @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  purpose    PasswordTokenPurpose
+  /// sha256 ของ token
+  token_hash String               @unique
+  expires_at DateTime
+  used_at    DateTime?
+  created_at DateTime             @default(now())
+
+  @@index([user_id, purpose])
+  @@map("password_tokens")
+}
+
+/// คิวอีเมล: ใส่ใน transaction เดียวกับข้อมูลที่ทำให้ต้องส่ง แล้ว MailWorkerService ทยอยส่ง
+model EmailOutbox {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  to           String
+  subject      String
+  html         String
+  text         String
+  /// กันใส่คิวซ้ำ (เช่น `<เรื่อง>:<id>`) ไม่ต้องใช้ = null
+  dedupe_key   String?   @unique
+  attempts     Int       @default(0)
+  last_error   String?
+  /// หยิบไปส่งได้ตั้งแต่เวลานี้ (ใช้ทั้ง backoff และ lease ตอนกำลังส่ง)
+  available_at DateTime  @default(now())
+  sent_at      DateTime?
+  created_at   DateTime  @default(now())
+
+  @@index([sent_at, available_at])
+  @@map("email_outbox")
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+}
+
+/// ใครทำอะไรกับ entity ไหน (บันทึกใน transaction เดียวกับการเปลี่ยนแปลง)
+model AuditLog {
+  id          String      @id @default(uuid(7)) @db.Uuid
+  /// null = ระบบทำเอง (cron / CLI)
+  actor_id    String?     @db.Uuid
+  actor       User?       @relation(fields: [actor_id], references: [id], onDelete: SetNull)
+  action      AuditAction
+  /// ดู AUDIT_ENTITY ใน src/common/audit/audit-log.service.ts
+  entity_type String
+  entity_id   String
+  /// snapshot ตามรูป response ของ API (CREATE ไม่มี before, DELETE ไม่มี after)
+  before      Json?
+  after       Json?
+  created_at  DateTime    @default(now())
+
+  @@index([entity_type, entity_id, created_at])
+  @@index([actor_id, created_at])
+  @@map("audit_logs")
+}

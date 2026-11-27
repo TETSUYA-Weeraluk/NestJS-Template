@@ -1,0 +1,17 @@
+node_modules
+dist
+coverage
+.git
+.github
+.env
+.env.*
+!.env.example
+src/generated
+.claude
+.agents
+.vscode
+.idea
+graft
+*.md
+!README.md
+.DS_Store

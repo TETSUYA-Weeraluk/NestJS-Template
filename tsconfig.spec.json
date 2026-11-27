@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    // jest รันแบบ CommonJS: compile import() เป็น require() (Prisma client โหลด query compiler ด้วย import()
+    // ซึ่ง jest รันไม่ได้ถ้าไม่เปิด --experimental-vm-modules) · build จริงยังใช้ nodenext ตาม tsconfig.json
+    "module": "commonjs",
+    "moduleResolution": "node10",
+    "resolvePackageJsonExports": false,
+    "sourceMap": true,
+    "incremental": false
+  }
+}
